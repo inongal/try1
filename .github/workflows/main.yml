@@ -8,9 +8,6 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
-
 jobs:
   fetch:
     runs-on: ubuntu-latest
@@ -33,10 +30,22 @@ jobs:
           TARGET_URL: ${{ github.event.inputs.target_url }}
         run: python scraper.py
 
-      - name: Upload EXE to GitHub Release
+      - name: Write Summary
+        if: always()
+        run: |
+          if [ -f "output_bundle.exe" ]; then
+            SIZE=$(du -h output_bundle.exe | cut -f1)
+            echo "### ✅ הקובץ מוכן להורדה" >> $GITHUB_STEP_SUMMARY
+            echo "- **שם הקובץ:** \`output_bundle.exe\` ($SIZE)" >> $GITHUB_STEP_SUMMARY
+            echo "- גלול למטה לאזור **Artifacts** ולחץ על **output_bundle** להורדה." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "### ❌ לא נוצר קובץ (לא נמצאו קבצים לאריזה)" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Upload to Summary (Artifacts)
         if: hashFiles('output_bundle.exe') != ''
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: run-${{ github.run_number }}
-          name: Run #${{ github.run_number }}
-          files: output_bundle.exe
+          name: output_bundle
+          path: output_bundle.exe
+          compression-level: 0
