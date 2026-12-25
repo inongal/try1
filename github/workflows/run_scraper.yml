@@ -22,18 +22,12 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install requests beautifulsoup4 playwright
+          pip install requests beautifulsoup4 playwright google-api-python-client google-auth-oauthlib google-auth-httplib2
           playwright install chromium
 
-      - name: Run scraper
+      - name: Run scraper & upload to Google Drive
         env:
           TARGET_URL: ${{ github.event.inputs.target_url }}
+          GDRIVE_CREDENTIALS: ${{ secrets.GDRIVE_CREDENTIALS }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
         run: python scraper.py
-
-      - name: Upload result
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: package-download
-          path: output_bundle.exe
-          if-no-files-found: warn
