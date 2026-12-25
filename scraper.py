@@ -2,7 +2,7 @@ import os
 import zipfile
 import requests
 import urllib3
-from urllib.parse import urljoin
+from urllib.parse import urljoin, unquote
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
@@ -40,7 +40,10 @@ def main():
 
     print("מתחיל סריקה...")
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
+        browser = p.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-blink-features=AutomationControlled"]
+        )
         context = browser.new_context(
             viewport={"width": 1280, "height": 800},
             user_agent=HEADERS["User-Agent"],
@@ -51,30 +54,37 @@ def main():
 
         try:
             page.goto(target_url, wait_until="domcontentloaded", timeout=35000)
-            page.wait_for_timeout(3000)
+            page.wait_for_timeout(4000)
 
             # צילום הדף הראשי
             main_shot = "screen_000.png"
             page.screenshot(path=main_shot, full_page=False)
             files_to_pack.append(main_shot)
-            print("הדף הראשי צולם.")
+            print(f"כותרת הדף: {page.title()}")
 
-            # חילוץ קישורים עם "וידאו" או "video" בטקסט/טייטל (ללא הדפסה ללוג)
+            # חילוץ קישורים ובדיקה בטקסט, title, aria-label, img alt ובכתובת עצמה (ללא הדפסת כתובות)
             anchors = page.eval_on_selector_all(
                 "a[href]",
                 """els => els.map(e => ({
                     href: e.getAttribute('href') || '',
-                    text: (e.innerText || '') + ' ' + (e.getAttribute('title') || '') + ' ' + (e.getAttribute('aria-label') || '')
+                    text: (e.innerText || '') + ' ' +
+                          (e.getAttribute('title') || '') + ' ' +
+                          (e.getAttribute('aria-label') || '') + ' ' +
+                          Array.from(e.querySelectorAll('img')).map(i => i.getAttribute('alt') || '').join(' ')
                 }))"""
             )
 
+            print(f'סה"כ קישורים שנמצאו בדף לפני סינון: {len(anchors)}')
+
             for item in anchors:
                 href = item["href"].strip()
-                label = item["text"].lower()
                 if not href or href.startswith(("javascript:", "mailto:", "tel:", "#")):
                     continue
-                if "וידאו" in label or "video" in label:
-                    full_url = urljoin(target_url, href)
+                full_url = urljoin(target_url, href)
+                decoded_url = unquote(full_url).lower()
+                label = item["text"].lower()
+
+                if "וידאו" in label or "video" in label or "וידאו" in decoded_url or "video" in decoded_url:
                     if full_url.startswith(("http://", "https://")):
                         video_page_urls.add(full_url)
 
