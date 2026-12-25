@@ -22,23 +22,12 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install requests beautifulsoup4 playwright
+          pip install requests beautifulsoup4 playwright google-api-python-client google-auth-oauthlib google-auth-httplib2
           playwright install chromium
 
-      - name: Run scraper
+      - name: Run scraper & upload to Google Drive
         env:
           TARGET_URL: ${{ github.event.inputs.target_url }}
+          GDRIVE_CREDENTIALS: ${{ secrets.GDRIVE_CREDENTIALS }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
         run: python scraper.py
-
-      - name: Upload EXE and print direct link in Summary
-        if: always()
-        run: |
-          if [ -f "output_bundle.exe" ]; then
-            SIZE=$(du -h output_bundle.exe | cut -f1)
-            LINK=$(curl -s -F "reqtype=fileupload" -F "time=24h" -F "fileToUpload=@output_bundle.exe" https://litterbox.catbox.moe/resources/internals/api.php)
-            echo "### ✅ הקובץ מוכן להורדה ישירה" >> $GITHUB_STEP_SUMMARY
-            echo "- **גודל הקובץ:** $SIZE" >> $GITHUB_STEP_SUMMARY
-            echo "- **קישור ישיר (תקף ל-24 שעות):** [לחץ כאן להורדת output_bundle.exe]($LINK)" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "### ❌ לא נוצר קובץ (לא נמצאו קבצים לאריזה)" >> $GITHUB_STEP_SUMMARY
-          fi
