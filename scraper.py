@@ -12,6 +12,7 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 }
 VIDEO_EXTS = (".mp4", ".mov", ".avi", ".webm")
+MAX_TOTAL_BYTES = 950 * 1024 * 1024  # מגבלת 950MB כדי להישאר מתחת ל-1GB
 
 
 def find_video_in_html(html_text, base_url):
@@ -37,6 +38,7 @@ def main():
 
     video_page_urls = set()
     files_to_pack = []
+    total_bytes = 0
 
     print("מתחיל סריקה...")
     with sync_playwright() as p:
@@ -60,6 +62,7 @@ def main():
             main_shot = "screen_000.png"
             page.screenshot(path=main_shot, full_page=False)
             files_to_pack.append(main_shot)
+            total_bytes += os.path.getsize(main_shot)
             print(f"כותרת הדף: {page.title()}")
 
             # חילוץ קישורים ובדיקה בטקסט, title, aria-label, img alt ובכתובת עצמה (ללא הדפסת כתובות)
@@ -92,6 +95,10 @@ def main():
 
             video_counter = 1
             for idx, page_url in enumerate(video_page_urls, 1):
+                if total_bytes >= MAX_TOTAL_BYTES:
+                    print("הגעתי למגבלת הנפח (950MB). עוצר הורדות ואורז את הקבצים.")
+                    break
+
                 video_src = None
                 try:
                     page.goto(page_url, wait_until="domcontentloaded", timeout=25000)
@@ -100,7 +107,13 @@ def main():
                     # צילום כל דף שהסקריפט נכנס אליו
                     shot_name = f"screen_{idx:03d}.png"
                     page.screenshot(path=shot_name, full_page=False)
-                    files_to_pack.append(shot_name)
+                    shot_size = os.path.getsize(shot_name)
+                    if total_bytes + shot_size <= MAX_TOTAL_BYTES:
+                        files_to_pack.append(shot_name)
+                        total_bytes += shot_size
+                    else:
+                        os.remove(shot_name)
+                        break
 
                     video_src = find_video_in_html(page.content(), page_url)
                 except Exception:
@@ -115,12 +128,33 @@ def main():
                 try:
                     with requests.get(video_src, headers=HEADERS, stream=True, timeout=60, verify=False) as r:
                         r.raise_for_status()
+
+                        # בדיקת גודל מראש לפני הורדה
+                        content_len = int(r.headers.get("Content-Length", 0) or 0)
+                        if content_len and (total_bytes + content_len > MAX_TOTAL_BYTES):
+                            print(f"וידאו #{video_counter} חורג ממגבלת הגיגה ({content_len // (1024*1024)}MB), מדלג.")
+                            continue
+
+                        downloaded_now = 0
+                        exceeded = False
                         with open(local_name, "wb") as f:
-                            for chunk in r.iter_content(chunk_size=8192):
-                                if chunk:
-                                    f.write(chunk)
+                            for chunk in r.iter_content(chunk_size=65536):
+                                if not chunk:
+                                    continue
+                                if total_bytes + downloaded_now + len(chunk) > MAX_TOTAL_BYTES:
+                                    exceeded = True
+                                    break
+                                f.write(chunk)
+                                downloaded_now += len(chunk)
+
+                        if exceeded:
+                            os.remove(local_name)
+                            print("הגעתי למגבלת הנפח (950MB) באמצע הורדה. עוצר ואורז.")
+                            break
+
                     files_to_pack.append(local_name)
-                    print(f"וידאו #{video_counter} הורד בהצלחה.")
+                    total_bytes += downloaded_now
+                    print(f"וידאו #{video_counter} הורד בהצלחה (סה\"כ עד כה: {total_bytes / (1024*1024):.1f}MB).")
                     video_counter += 1
                 except Exception:
                     if os.path.exists(local_name):
@@ -146,7 +180,8 @@ def main():
     if os.path.exists(final_exe_path):
         os.remove(final_exe_path)
     os.rename(zip_path, final_exe_path)
-    print(f"הסתיים בהצלחה. נארזו {len(files_to_pack)} קבצים לתוך {final_exe_path}.")
+    final_mb = os.path.getsize(final_exe_path) / (1024 * 1024)
+    print(f"הסתיים בהצלחה. נארזו {len(files_to_pack)} קבצים ({final_mb:.1f}MB) לתוך {final_exe_path}.")
 
 
 if __name__ == "__main__":
