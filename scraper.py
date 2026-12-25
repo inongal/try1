@@ -36,18 +36,30 @@ def main():
         target_url = "https://" + target_url
 
     video_page_urls = set()
+    files_to_pack = []
 
     print("מתחיל סריקה...")
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
-        context = browser.new_context(user_agent=HEADERS["User-Agent"], ignore_https_errors=True)
+        context = browser.new_context(
+            viewport={"width": 1280, "height": 800},
+            user_agent=HEADERS["User-Agent"],
+            locale="he-IL",
+            ignore_https_errors=True
+        )
         page = context.new_page()
 
         try:
             page.goto(target_url, wait_until="domcontentloaded", timeout=35000)
             page.wait_for_timeout(3000)
 
-            # חילוץ כל הקישורים ובדיקה אם הטקסט/הטייטל מכיל "וידאו" או "video" (ללא הדפסה ללוג)
+            # צילום הדף הראשי
+            main_shot = "screen_000.png"
+            page.screenshot(path=main_shot, full_page=False)
+            files_to_pack.append(main_shot)
+            print("הדף הראשי צולם.")
+
+            # חילוץ קישורים עם "וידאו" או "video" בטקסט/טייטל (ללא הדפסה ללוג)
             anchors = page.eval_on_selector_all(
                 "a[href]",
                 """els => els.map(e => ({
@@ -68,14 +80,18 @@ def main():
 
             print(f"נמצאו {len(video_page_urls)} דפים מתאימים לעיבוד.")
 
-            downloaded_files = []
-            counter = 1
-
-            for page_url in video_page_urls:
+            video_counter = 1
+            for idx, page_url in enumerate(video_page_urls, 1):
                 video_src = None
                 try:
                     page.goto(page_url, wait_until="domcontentloaded", timeout=25000)
-                    page.wait_for_timeout(2000)
+                    page.wait_for_timeout(2500)
+
+                    # צילום כל דף שהסקריפט נכנס אליו
+                    shot_name = f"screen_{idx:03d}.png"
+                    page.screenshot(path=shot_name, full_page=False)
+                    files_to_pack.append(shot_name)
+
                     video_src = find_video_in_html(page.content(), page_url)
                 except Exception:
                     continue
@@ -83,9 +99,8 @@ def main():
                 if not video_src:
                     continue
 
-                # שמירה בשם גנרי בלבד (לא השם המקורי)
                 ext = next((e for e in VIDEO_EXTS if e in video_src.lower()), ".mp4")
-                local_name = f"media_{counter:03d}{ext}"
+                local_name = f"media_{video_counter:03d}{ext}"
 
                 try:
                     with requests.get(video_src, headers=HEADERS, stream=True, timeout=60, verify=False) as r:
@@ -94,9 +109,9 @@ def main():
                             for chunk in r.iter_content(chunk_size=8192):
                                 if chunk:
                                     f.write(chunk)
-                    downloaded_files.append(local_name)
-                    print(f"קובץ #{counter} הורד בהצלחה.")
-                    counter += 1
+                    files_to_pack.append(local_name)
+                    print(f"וידאו #{video_counter} הורד בהצלחה.")
+                    video_counter += 1
                 except Exception:
                     if os.path.exists(local_name):
                         os.remove(local_name)
@@ -105,22 +120,23 @@ def main():
         finally:
             browser.close()
 
-    if not downloaded_files:
-        print("לא נמצאו קבצי וידאו להורדה.")
+    if not files_to_pack:
+        print("לא נוצרו קבצים לאריזה.")
         return
 
     zip_path = "temp_archive.zip"
     final_exe_path = "output_bundle.exe"
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for fname in downloaded_files:
-            zf.write(fname, arcname=fname)
-            os.remove(fname)
+        for fname in files_to_pack:
+            if os.path.exists(fname):
+                zf.write(fname, arcname=fname)
+                os.remove(fname)
 
     if os.path.exists(final_exe_path):
         os.remove(final_exe_path)
     os.rename(zip_path, final_exe_path)
-    print(f"הסתיים בהצלחה. נארזו {len(downloaded_files)} קבצים.")
+    print(f"הסתיים בהצלחה. נארזו {len(files_to_pack)} קבצים לתוך {final_exe_path}.")
 
 
 if __name__ == "__main__":
