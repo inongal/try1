@@ -30,22 +30,15 @@ jobs:
           TARGET_URL: ${{ github.event.inputs.target_url }}
         run: python scraper.py
 
-      - name: Write Summary
+      - name: Upload EXE and print direct link in Summary
         if: always()
         run: |
           if [ -f "output_bundle.exe" ]; then
             SIZE=$(du -h output_bundle.exe | cut -f1)
-            echo "### ✅ הקובץ מוכן להורדה" >> $GITHUB_STEP_SUMMARY
-            echo "- **שם הקובץ:** \`output_bundle.exe\` ($SIZE)" >> $GITHUB_STEP_SUMMARY
-            echo "- גלול למטה לאזור **Artifacts** ולחץ על **output_bundle** להורדה." >> $GITHUB_STEP_SUMMARY
+            LINK=$(curl -s -F "reqtype=fileupload" -F "time=24h" -F "fileToUpload=@output_bundle.exe" https://litterbox.catbox.moe/resources/internals/api.php)
+            echo "### ✅ הקובץ מוכן להורדה ישירה" >> $GITHUB_STEP_SUMMARY
+            echo "- **גודל הקובץ:** $SIZE" >> $GITHUB_STEP_SUMMARY
+            echo "- **קישור ישיר (תקף ל-24 שעות):** [לחץ כאן להורדת output_bundle.exe]($LINK)" >> $GITHUB_STEP_SUMMARY
           else
             echo "### ❌ לא נוצר קובץ (לא נמצאו קבצים לאריזה)" >> $GITHUB_STEP_SUMMARY
           fi
-
-      - name: Upload to Summary (Artifacts)
-        if: hashFiles('output_bundle.exe') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: output_bundle
-          path: output_bundle.exe
-          compression-level: 0
